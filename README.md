@@ -254,7 +254,8 @@ Enriches flows with WLCG CRIC (Central Resource Investigation Catalog) metadata.
 - `name` - Site name (e.g., "AGLT2")
 - `latitude`, `longitude` - Geographic coordinates
 - `country` - Country name
-- `net_site` - Network site identifier
+- `net_site` - Network site identifier (the CRIC netroute, e.g. "AGLT2_UM IPv6")
+- `netsite` - The CRIC netsite of that netroute (e.g. "US-AGLT2 University of Michigan")
 - `asn` - Autonomous System Number
 - `tier` - WLCG tier level (0, 1, 2, or 3)
 
@@ -274,10 +275,12 @@ Translates experiment and activity IDs to human-readable names.
 
 ### 8. Local Traffic Filtering (`72-drop-local.conf`)
 
-Drops traffic where source and destination are at the same site.
+Drops traffic where source and destination are in the same CRIC netsite.
 
 **Logic:**
-- Uses CRIC site names: `[meta][cric][src][name]` and `[meta][cric][dst][name]`
+- Compares the CRIC netsites: `[meta][cric][src][netsite]` and `[meta][cric][dst][netsite]`. A site can have
+  several netsites (e.g. AGLT2, GRIF, MWT2); traffic between two netsites of one site is kept
+- With a `cric.mmdb` that has no `netsite`, compares the CRIC site names: `[meta][cric][src][name]` and `[meta][cric][dst][name]`
 - Comparison performed after site enrichment in `70-cric-sites.conf`: Logstash concatenates the pipeline
   files in file name order, so this file has to sort after `70`
 
@@ -476,10 +479,12 @@ Supports:
 | Field | Description |
 |-------|-------------|
 | `[meta][cric][src][name]` | Source site name |
+| `[meta][cric][src][netsite]` | Source CRIC netsite |
 | `[meta][cric][src][country]` | Source country |
 | `[meta][cric][src][latitude]` | Source site latitude |
 | `[meta][cric][src][longitude]` | Source site longitude |
 | `[meta][cric][dst][name]` | Destination site name |
+| `[meta][cric][dst][netsite]` | Destination CRIC netsite |
 | `[meta][cric][dst][country]` | Destination country |
 | `[meta][cric][dst][latitude]` | Destination site latitude |
 | `[meta][cric][dst][longitude]` | Destination site longitude |

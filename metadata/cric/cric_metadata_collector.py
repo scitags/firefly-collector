@@ -14,7 +14,10 @@
 #           latitude: The latitude of the site (e.g. 43.101)
 #           longitude: The longitude of the site (e.g. -81.111)
 #           country: A short name for the organization (e.g. United States)
-#           net_site: A long version of the organization name (e.g. AGLT2)
+#           net_site: The CRIC netroute the prefix belongs to (e.g. AGLT2_UM IPv6)
+#           netsite: The CRIC netsite of that netroute (e.g. US-AGLT2 University of Michigan); the
+#                    same for a netsite's IPv4 and IPv6 routes, so it can tell two parts of one
+#                    site apart (AGLT2_UM / AGLT2_MSU)
 #           tier: A list of types that apply to this organization (e.g. 2)
 
 import time
@@ -107,8 +110,10 @@ class CRICMetadataCollector:
                         # add rc_country
                         if result.get("country", None):
                             cric_vals["country"] = result["country"]
-                        # add net_site
+                        # add net_site (the netroute) and the netsite it belongs to
                         cric_vals["net_site"] = netsite
+                        if netsites[netsite].get("netsite"):
+                            cric_vals["netsite"] = netsites[netsite]["netsite"]
                         # add asn
                         cric_vals["asn"] = netsites[netsite].get("asn", 0)
                         # add rc_tier_level
