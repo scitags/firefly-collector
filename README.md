@@ -296,8 +296,11 @@ python cric_metadata_collector.py --verbose --output_mmdb /path/to/conf/logstash
 ```
 
 **Options:**
-- `--cric_url` - Custom CRIC API endpoint (default: WLCG-CRIC)
+- `--cric_url` - Custom CRIC API endpoint (default: WLCG-CRIC), or a local file with the CRIC rcsite JSON
+- `--cric_ca` - CA bundle file or directory (e.g. `/etc/grid-security/certificates`) to verify the CRIC server; also `CRIC_CA`. Without it the certificate is not checked
 - `--output_mmdb` - Output file path for MMDB
+
+Where CRIC prefixes overlap, the most specific one wins, whatever their order in CRIC.
 - `--verbose` - Enable debug logging
 - `--periodic N` - Run periodically every N seconds
 

@@ -22,7 +22,8 @@ import logging
 import requests
 import argparse
 import os
-from netaddr import IPSet
+from netaddr import IPNetwork, IPSet
+import json
 from json import dumps
 # pip install -U git+https://github.com/VimT/MaxMind-DB-Writer-python
 from mmdb_writer import MMDBWriter
@@ -43,9 +44,14 @@ class CRICMetadataCollector:
         if outfile:
             writer.to_db_file(outfile)
 
-    def _get_cric_json(self, url):
+    def _get_cric_json(self, url, ca=None):
         self.log.debug(f"Getting url {url}")
-        result = requests.get(url, verify=False)
+        if os.path.isfile(url):
+            # a CRIC rcsite JSON file fetched beforehand
+            with open(url) as f:
+                return json.load(f)
+        # ca: a CA bundle file or directory (e.g. /etc/grid-security/certificates); none: no check
+        result = requests.get(url, verify=ca if ca else False)
         # just exit if there are exceptions for now
         result_json = None
         try:
@@ -67,12 +73,17 @@ class CRICMetadataCollector:
         return result_json
 
     def collect(self, args):
-        url = DEFAULT_CRIC_URL
+        url = args.cric_url or DEFAULT_CRIC_URL
         mmdb = MMDBWriter(ip_version=6, ipv4_compatible=True,
                           database_type="GeoLite2-City")
+        # (prefix, record) for every CRIC prefix. The writer lets a later insert overwrite an earlier
+        # overlapping one, so insert the widest prefixes first: the most specific route then wins,
+        # whatever the order in CRIC (e.g. 195.113.219.0/26 of prague_cesnet_lcg2 inside
+        # 195.113.219.0/25 of praguelcg2).
+        entries = []
 
         if url:
-            result_json = self._get_cric_json(url)
+            result_json = self._get_cric_json(url, getattr(args, 'cric_ca', None))
             if result_json:
                 for result in result_json.values():
                     netsites = result.get('netroutes')
@@ -114,12 +125,19 @@ class CRICMetadataCollector:
                         self.log.debug(ip_prefixes)
                         self.log.debug(cric_vals)
                         # Logstash only understands city and asn dbs, so fake this data as city name and expand in logstash later
-                        if ip_prefixes:
-                            # Record format:
-                            # {"city": {"names": { "en": "JSON_TEXT_GOES_HERE"}},"location": {"latitude": 0.0, "longitude": 0.0 }}
-                            # We have to have location or it won't work, we can strip it out in logstash as well
-                            mmdb.insert_network(IPSet(ip_prefixes), {"city": {"names": {"en": dumps(
-                                cric_vals)}}, "location": {"latitude": 0.0, "longitude": 0.0}})
+                        # Record format:
+                        # {"city": {"names": { "en": "JSON_TEXT_GOES_HERE"}},"location": {"latitude": 0.0, "longitude": 0.0 }}
+                        # We have to have location or it won't work, we can strip it out in logstash as well
+                        record = {"city": {"names": {"en": dumps(cric_vals)}},
+                                  "location": {"latitude": 0.0, "longitude": 0.0}}
+                        for prefix in ip_prefixes:
+                            try:
+                                entries.append((IPNetwork(prefix), record))
+                            except Exception as e:
+                                self.log.warning(f"Skipping invalid prefix {prefix!r} of {netsite}: {e}")
+
+        for prefix, record in sorted(entries, key=lambda e: (e[0].version, e[0].prefixlen)):
+            mmdb.insert_network(IPSet([prefix]), record)
 
         # write to MMDB file
         self._write_mmdb(args, mmdb)
@@ -127,10 +145,14 @@ class CRICMetadataCollector:
     def add_cmdline_args(self, parser):
         parser.add_argument('--output_mmdb', dest='output_mmdb', default=None,
                             type=str, help='As optional filepath where MMDB metadata will be stored')
+        parser.add_argument('--cric_ca', dest='cric_ca', default=None,
+                            type=str, help='CA bundle file or directory to verify the CRIC server (default: no check)')
 
     def check_cmdline_args(self, args):
         if not args.output_mmdb:
             args.output_mmdb = os.environ.get('CRIC_META_OUTPUT_MMDB', None)
+        if not args.cric_ca:
+            args.cric_ca = os.environ.get('CRIC_CA', None)
 
     def build_arg_parser(self):
         # Parse command-line args
