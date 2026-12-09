@@ -13,9 +13,9 @@
   - [3. Duration Calculation (`05-calc-duration.conf`)](#3-duration-calculation-05-calc-durationconf)
   - [4. Throughput Calculation (`06-calc-throughput.conf`)](#4-throughput-calculation-06-calc-throughputconf)
   - [5. Post-Processing (`63-post-processing.conf`)](#5-post-processing-63-post-processingconf)
-  - [6. Local Traffic Filtering (`64-drop-local.conf`)](#6-local-traffic-filtering-64-drop-localconf)
-  - [7. CRIC Site Enrichment (`70-cric-sites.conf`)](#7-cric-site-enrichment-70-cric-sitesconf)
-  - [8. SciTags Experiment/Activity Enrichment (`71-scitags.conf`)](#8-scitags-experimentactivity-enrichment-71-scitagsconf)
+  - [6. CRIC Site Enrichment (`70-cric-sites.conf`)](#6-cric-site-enrichment-70-cric-sitesconf)
+  - [7. SciTags Experiment/Activity Enrichment (`71-scitags.conf`)](#7-scitags-experimentactivity-enrichment-71-scitagsconf)
+  - [8. Local Traffic Filtering (`72-drop-local.conf`)](#8-local-traffic-filtering-72-drop-localconf)
 - [Metadata Generation Scripts](#metadata-generation-scripts)
 - [Output Options](#output-options)
 - [Sample Deployment Configurations](#sample-deployment-configurations)
@@ -233,17 +233,7 @@ Normalizes and renames fields for consistent data model.
 
 **Drop condition:** Events without `[meta][state]` are dropped (incomplete flows)
 
-### 6. Local Traffic Filtering (`64-drop-local.conf`)
-
-Drops traffic where source and destination are at the same site.
-
-**Logic:**
-- Uses CRIC site names: `[meta][cric][src][name]` and `[meta][cric][dst][name]`
-- Comparison performed after site enrichment in `70-cric-sites.conf`
-
-**Use case:** Eliminates internal network traffic for sites that both ingest and export data.
-
-### 7. CRIC Site Enrichment (`70-cric-sites.conf`)
+### 6. CRIC Site Enrichment (`70-cric-sites.conf`)
 
 Enriches flows with WLCG CRIC (Central Resource Investigation Catalog) metadata.
 
@@ -264,11 +254,12 @@ Enriches flows with WLCG CRIC (Central Resource Investigation Catalog) metadata.
 - `name` - Site name (e.g., "AGLT2")
 - `latitude`, `longitude` - Geographic coordinates
 - `country` - Country name
-- `net_site` - Network site identifier
+- `net_site` - Network site identifier (the CRIC netroute, e.g. "AGLT2_UM IPv6")
+- `netsite` - The CRIC netsite of that netroute (e.g. "US-AGLT2 University of Michigan")
 - `asn` - Autonomous System Number
 - `tier` - WLCG tier level (0, 1, 2, or 3)
 
-### 8. SciTags Experiment/Activity Enrichment (`71-scitags.conf`)
+### 7. SciTags Experiment/Activity Enrichment (`71-scitags.conf`)
 
 Translates experiment and activity IDs to human-readable names.
 
@@ -281,6 +272,19 @@ Translates experiment and activity IDs to human-readable names.
 **Output:**
 - `[meta][experiment]` - Human-readable experiment name (e.g., "ATLAS")
 - `[meta][activity]` - Human-readable activity name (e.g., "Real Data")
+
+### 8. Local Traffic Filtering (`72-drop-local.conf`)
+
+Drops traffic where source and destination are in the same CRIC netsite.
+
+**Logic:**
+- Compares the CRIC netsites: `[meta][cric][src][netsite]` and `[meta][cric][dst][netsite]`. A site can have
+  several netsites (e.g. AGLT2, GRIF, MWT2); traffic between two netsites of one site is kept
+- With a `cric.mmdb` that has no `netsite`, compares the CRIC site names: `[meta][cric][src][name]` and `[meta][cric][dst][name]`
+- Comparison performed after site enrichment in `70-cric-sites.conf`: Logstash concatenates the pipeline
+  files in file name order, so this file has to sort after `70`
+
+**Use case:** Eliminates internal network traffic for sites that both ingest and export data.
 
 ## Metadata Generation Scripts
 
@@ -295,8 +299,11 @@ python cric_metadata_collector.py --verbose --output_mmdb /path/to/conf/logstash
 ```
 
 **Options:**
-- `--cric_url` - Custom CRIC API endpoint (default: WLCG-CRIC)
+- `--cric_url` - Custom CRIC API endpoint (default: WLCG-CRIC), or a local file with the CRIC rcsite JSON
+- `--cric_ca` - CA bundle file or directory (e.g. `/etc/grid-security/certificates`) to verify the CRIC server; also `CRIC_CA`. Without it the certificate is not checked
 - `--output_mmdb` - Output file path for MMDB
+
+Where CRIC prefixes overlap, the most specific one wins, whatever their order in CRIC.
 - `--verbose` - Enable debug logging
 - `--periodic N` - Run periodically every N seconds
 
@@ -472,10 +479,12 @@ Supports:
 | Field | Description |
 |-------|-------------|
 | `[meta][cric][src][name]` | Source site name |
+| `[meta][cric][src][netsite]` | Source CRIC netsite |
 | `[meta][cric][src][country]` | Source country |
 | `[meta][cric][src][latitude]` | Source site latitude |
 | `[meta][cric][src][longitude]` | Source site longitude |
 | `[meta][cric][dst][name]` | Destination site name |
+| `[meta][cric][dst][netsite]` | Destination CRIC netsite |
 | `[meta][cric][dst][country]` | Destination country |
 | `[meta][cric][dst][latitude]` | Destination site latitude |
 | `[meta][cric][dst][longitude]` | Destination site longitude |
@@ -484,7 +493,7 @@ Supports:
 
 ## Notes
 
-- All Logstash configurations use conditional ordering (01, 02, 05, 06, 63, 70, 71, 99) to ensure proper processing order
+- All Logstash configurations use conditional ordering (01, 02, 05, 06, 63, 70, 71, 72, 99) to ensure proper processing order
 - The pipeline requires both `cric.mmdb` and YAML maps for full enrichment functionality
 - Site normalization ensures `sent` is the larger value (except for http-put/http-get)
 - Local traffic filtering requires site enrichment to be effective
